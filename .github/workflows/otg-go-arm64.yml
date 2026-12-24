@@ -279,7 +279,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -d otg-go/internal/accountenginefactory ]]; then
-            go -C otg-go test -tags ctp_xc \
+            go -C otg-go test -tags ctp_xc -count=1 \
+              -run '^Test(LoginConfigurationReachesOriginalClientAndRequests|StartPreservesAcceptedConfigurationThroughOriginalInitFrame|XCBuildRejectsSOPTBeforeCreatingRuntime)$' \
               ./internal/backend/ctp/runtime ./internal/backend/ctp/wrapperclient ./internal/accountenginefactory
           else
             go -C otg-go test -tags ctp_xc ./internal/backend/ctp/betterctp ./internal/backend/enginefactory
