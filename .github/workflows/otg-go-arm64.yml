@@ -260,11 +260,11 @@ jobs:
               -tags instance_deployment_tests ./cmd/instance-deploy \
               -run '^TestVerifyGeneratedXCSoftwarePayload$' -count=1
 
-      - name: Smoke ARM64 programs and XC mode contracts
+      - name: Smoke ARM64 programs
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import json, pathlib, subprocess
+          import pathlib, subprocess
           root = pathlib.Path('dist/xc/software/stage').resolve()
           # 打包器已独立核验所有 ELF 架构和依赖；这里在原生 ARM runner 实际执行入口。
           for command in (
@@ -274,7 +274,16 @@ jobs:
           ):
               subprocess.run([str(root / command[0]), *command[1:]], check=True, timeout=30)
           PY
-          go -C otg-go test -tags ctp_xc ./internal/backend/ctp/betterctp ./internal/backend/enginefactory
+
+      - name: Test XC mode contracts in release source
+        run: |
+          set -euo pipefail
+          if [[ -d otg-go/internal/accountenginefactory ]]; then
+            go -C otg-go test -tags ctp_xc \
+              ./internal/backend/ctp/runtime ./internal/backend/ctp/wrapperclient ./internal/accountenginefactory
+          else
+            go -C otg-go test -tags ctp_xc ./internal/backend/ctp/betterctp ./internal/backend/enginefactory
+          fi
 
       - name: Smoke private runtime inside Kylin ARM64
         run: |
