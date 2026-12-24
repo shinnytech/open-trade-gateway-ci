@@ -305,8 +305,16 @@ jobs:
               for wrapper in bin/ctp-wrapper bin/ctp-cp-wrapper; do
                 status=0
                 "$wrapper" >/tmp/wrapper-usage.log 2>&1 || status=$?
-                test "$status" -eq 255
-                grep -q "Usage: ctp-wrapper" /tmp/wrapper-usage.log
+                case "${status}" in
+                  1) expected="{\"event\":\"ctp_wrapper_emergency_error\",\"error_stage\":\"startup_arguments\",\"errno\":22}" ;;
+                  255) expected="Usage: ctp-wrapper <socket_path> <log_path> [user_key] [user_id] [broker_id]" ;;
+                  *) expected="" ;;
+                esac
+                if [[ -z "${expected}" ]] || ! grep -Fxq "${expected}" /tmp/wrapper-usage.log; then
+                  echo "Unexpected startup response from ${wrapper} (exit ${status})" >&2
+                  cat /tmp/wrapper-usage.log >&2
+                  exit 1
+                fi
               done
               tools/otg-api-gateway-firewall.sh start
               tools/otg-api-gateway-firewall.sh verify
