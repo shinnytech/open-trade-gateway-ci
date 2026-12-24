@@ -1,9 +1,10 @@
-"""执行外部工作流的来源核验，覆盖 PR head 与合并提交不同的情形。"""
+"""验证外部 ARM64 工作流的发布来源及部署工具选择。"""
 import contextlib
 import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import textwrap
 import unittest
@@ -78,6 +79,44 @@ class SourceTests(unittest.TestCase):
         self.payload['version'] = '2.3.14\ninjected'
         with self.assertRaisesRegex(SystemExit, 'invalid dispatch field'):
             self.verify()
+
+
+class ToolingTests(unittest.TestCase):
+    def test_selects_tooling_from_checked_out_release_history(self):
+        step = WORKFLOW.read_text().split('      - name: Select compatible deployment tooling\n', 1)[1]
+        script = textwrap.dedent(step.split('        run: |\n', 1)[1].split('\n      - name:', 1)[0])
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=root, text=True).strip()
+
+            git('init', '-q')
+            git('config', 'user.name', 'ARM CI test')
+            git('config', 'user.email', 'arm-ci@example.invalid')
+            git('commit', '-qm', 'legacy release', '--allow-empty')
+            legacy = git('rev-parse', 'HEAD')
+            git('commit', '-qm', 'native tooling', '--allow-empty')
+            native_tooling = git('rev-parse', 'HEAD')
+            git('commit', '-qm', 'current release', '--allow-empty')
+            current = git('rev-parse', 'HEAD')
+            output = root / 'output'
+            environment = root / 'environment'
+            runner_temp = root / 'runner'
+            for commit, tooling_dir, mode in (
+                (legacy, runner_temp / 'otg-go-tooling', 'legacy=true\n'),
+                (current, root, ''),
+            ):
+                with self.subTest(commit=commit):
+                    git('checkout', '-q', '--detach', commit)
+                    output.write_text('')
+                    environment.write_text('')
+                    subprocess.run(['bash', '-c', script], cwd=root, check=True, env=dict(
+                        os.environ, NATIVE_TOOLING_MIN_COMMIT=native_tooling, GITHUB_ENV=str(environment),
+                        GITHUB_OUTPUT=str(output), GITHUB_WORKSPACE=str(root), RUNNER_TEMP=str(runner_temp),
+                    ))
+                    self.assertEqual(output.read_text(), mode)
+                    self.assertEqual(environment.read_text(), 'TOOLING_DIR=' + str(tooling_dir) + '\n')
 
 
 if __name__ == '__main__':
